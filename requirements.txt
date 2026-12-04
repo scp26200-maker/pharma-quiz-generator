@@ -1,0 +1,10 @@
+streamlit
+google-genai
+gspread
+google-auth
+PyPDF2
+python-docx
+python-pptx
+openpyxl
+qrcode
+Pillow

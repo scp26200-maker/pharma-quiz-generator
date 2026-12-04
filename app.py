@@ -24,10 +24,26 @@ os.environ["STREAMLIT_SERVER_ENABLE_WEBSOCKET_COMPRESSION"] = "false"
 os.environ["STREAMLIT_SERVER_ENABLE_CORS"] = "false"
 os.environ["STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION"] = "false"
 
+# 🌟 讀取機密設定：先找環境變數，再找 Streamlit 的 st.secrets（兩種部署方式都適用）
+def get_secret(name):
+    val = os.environ.get(name)
+    if val:
+        return val
+    try:
+        val = st.secrets[name]
+    except Exception:
+        return None
+    if val is None:
+        return None
+    # 若使用者把 JSON 貼成 TOML 表格，轉回 JSON 字串
+    if hasattr(val, "items"):
+        return json.dumps({k: v for k, v in val.items()})
+    return str(val)
+
 # 🌟 取得 App 對外網址（用於產生測驗連結與 QR code）
 # 優先順序：APP_URL（Streamlit Cloud 等）> SPACE_ID（Hugging Face）> localhost
 def get_app_url():
-    app_url = os.getenv("APP_URL")
+    app_url = get_secret("APP_URL")
     if app_url:
         return app_url.strip().rstrip("/")
     space_id = os.getenv("SPACE_ID")
@@ -101,19 +117,27 @@ if "is_admin_unlocked" not in st.session_state:
 # ⚠️ 注意：請把下面這行網址換成您自己的 Google 試算表網址！
 GOOGLE_SHEET_URL = "https://docs.google.com/spreadsheets/d/1otOy1LQHhtirGiyKghmJhFHsKkWjpi2TS47VUsbyh0Y/edit?gid=1972597817#gid=1972597817"
 
+class MissingCredentialsError(Exception):
+    pass
+
+# 🌟 連線函式：失敗時丟出例外（例外不會被快取，修正設定後不需重啟 App）
 @st.cache_resource
+def _connect_gspread():
+    creds_json = get_secret("GCP_CREDENTIALS")
+    if not creds_json:
+        raise MissingCredentialsError("找不到 Google API 憑證 (GCP_CREDENTIALS)。")
+    creds_dict = json.loads(creds_json)
+    scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
+    credentials = Credentials.from_service_account_info(creds_dict, scopes=scopes)
+    client = gspread.authorize(credentials)
+    return client.open_by_url(GOOGLE_SHEET_URL)
+
 def init_gspread():
     try:
-        creds_json = os.environ.get("GCP_CREDENTIALS")
-        if not creds_json:
-            st.error("找不到 Google API 憑證 (GCP_CREDENTIALS)。")
-            return None
-        creds_dict = json.loads(creds_json)
-        scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
-        credentials = Credentials.from_service_account_info(creds_dict, scopes=scopes)
-        client = gspread.authorize(credentials)
-        sheet = client.open_by_url(GOOGLE_SHEET_URL)
-        return sheet
+        return _connect_gspread()
+    except MissingCredentialsError as e:
+        st.error(str(e))
+        return None
     except Exception as e:
         st.error(f"Google Sheets 連線失敗：{e}")
         return None
@@ -281,7 +305,7 @@ def extract_text(file):
 
 def generate_quiz_with_ai(document_text, total_q, single_q, tf_q, multi_q, difficulty):
     # 🌟 完全依賴環境變數讀取金鑰，不留任何預設字串
-    api_key = os.environ.get("GEMINI_API_KEY")
+    api_key = get_secret("GEMINI_API_KEY")
     
     if not api_key:
         st.error("系統未設定 GEMINI_API_KEY！請在部署平台（Streamlit Cloud 的 Secrets 或 Hugging Face Spaces 的 Secrets）中完成設定。")

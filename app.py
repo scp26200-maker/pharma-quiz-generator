@@ -117,6 +117,14 @@ if "is_admin_unlocked" not in st.session_state:
 # ⚠️ 注意：請把下面這行網址換成您自己的 Google 試算表網址！
 GOOGLE_SHEET_URL = "https://docs.google.com/spreadsheets/d/1otOy1LQHhtirGiyKghmJhFHsKkWjpi2TS47VUsbyh0Y/edit?gid=1972597817#gid=1972597817"
 
+# 🌟 安全讀取題目文字：相容缺少 question 欄位（或 AI 用了不同欄位名稱）的舊資料
+def get_q_text(q, default="⚠️ 題目讀取異常"):
+    for key in ("question", "q", "text", "title", "題目"):
+        val = q.get(key)
+        if val:
+            return str(val)
+    return default
+
 class MissingCredentialsError(Exception):
     pass
 
@@ -350,7 +358,7 @@ def generate_quiz_with_ai(document_text, total_q, single_q, tf_q, multi_q, diffi
 """
     try:
         response = client.models.generate_content(
-            model='gemini-3.5-flash-lite',
+            model='gemini-2.5-flash',
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -817,7 +825,7 @@ def show_admin_backend():
                         st.markdown("---")
                         st.markdown("**一、選擇題清單**")
                         for q in questions:
-                            st.markdown(f"**Q{q['id']}**: {q['question']} (解: `{', '.join(q['answer'])}`)")
+                            st.markdown(f"**Q{q.get('id', '?')}**: {get_q_text(q)} (解: `{', '.join(q.get('answer', []))}`)")
                         
                         if fill_qs:
                             st.markdown("---")
@@ -995,8 +1003,8 @@ def show_admin_backend():
                                 q_options = []
                                 
                                 for q in quiz_json_data:
-                                    if str(q['id']) == q_id_str:
-                                        q_text = q['question']
+                                    if str(q.get('id')) == q_id_str:
+                                        q_text = get_q_text(q, "找不到題目")
                                         correct_ans_list = q.get('answer', [])
                                         correct_ans_text = ", ".join(correct_ans_list)
                                         q_options = q.get('options', [])
@@ -1051,8 +1059,8 @@ def show_admin_backend():
                                 # 🌟 新增：抓取完整題目文字
                                 q_text_preview = "找不到題目"
                                 for q in quiz_json_data:
-                                    if str(q['id']) == str(i):
-                                        q_text_preview = q['question']
+                                    if str(q.get('id')) == str(i):
+                                        q_text_preview = get_q_text(q, "找不到題目")
                                         break
                                         
                                 all_q_stats.append({
